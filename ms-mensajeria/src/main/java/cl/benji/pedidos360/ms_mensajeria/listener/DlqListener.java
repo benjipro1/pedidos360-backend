@@ -1,5 +1,6 @@
 package cl.benji.pedidos360.ms_mensajeria.listener;
 
+import cl.benji.pedidos360.ms_mensajeria.config.DlqListenerConfig;
 import cl.benji.pedidos360.ms_mensajeria.service.DlqRegistroService;
 import com.rabbitmq.client.Channel;
 import lombok.RequiredArgsConstructor;
@@ -14,9 +15,10 @@ import java.io.IOException;
 
 /**
  * Consume las 3 DLQ (notificaciones, documentos y auditoria) y registra cada
- * mensaje no entregado. Recibe el Message crudo para no depender del
- * conversor JSON: un payload invalido es justamente lo que suele terminar
- * aqui. Siempre hace ACK, para que un mensaje no quede rebotando en la DLQ.
+ * mensaje no entregado. Recibe el Message crudo y corre en un contenedor sin
+ * conversor JSON (DlqListenerConfig): un payload invalido es justamente lo que
+ * suele terminar aqui. Siempre hace ACK, para que un mensaje no quede
+ * rebotando en la DLQ.
  */
 @Component
 @Slf4j
@@ -29,7 +31,7 @@ public class DlqListener {
             "${rabbitmq.dlq.notificaciones}",
             "${rabbitmq.dlq.documentos}",
             "${rabbitmq.dlq.auditoria}"
-    }, concurrency = "1")
+    }, concurrency = "1", containerFactory = DlqListenerConfig.DLQ_CONTAINER_FACTORY)
     public void recibir(Message message, Channel channel,
                         @Header(AmqpHeaders.DELIVERY_TAG) long tag) throws IOException {
         try {
