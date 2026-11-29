@@ -343,6 +343,13 @@ ms-mensajeria declara la topologia (`TopologyInitializer`) y consume:
 Listeners con ACK manual, `prefetch: 1` y `concurrency: 2`. Administracion en
 `/admin/rabbitmq` (exchanges, colas y bindings).
 
+Cuando un listener rechaza un mensaje (`basicNack` sin requeue), RabbitMQ lo
+envia por `pedidos.dlx` a la DLQ de su cola. `DlqListener` consume las 3 DLQ y
+registra cada mensaje no entregado con `log.warn`, incluyendo la cola de origen,
+la routing key, el motivo y los intentos (cabecera `x-death`), mas el payload.
+Despues hace ACK. Los ultimos 50 se consultan en `GET /admin/rabbitmq/dlq`. El
+registro durable es el log (`journalctl -u ms-mensajeria` en la EC2).
+
 ### Kafka (EP5)
 
 **Topicos** (los declara ms-mensajeria en `application.yml`; alternativa CLI
@@ -478,6 +485,33 @@ cd ms-analitica; .\mvnw.cmd test                                  # KPIs, duplic
 
 Los `contextLoads` de ms-productos y ms-pedidos necesitan PostgreSQL arriba
 (paso 2) y las variables del paso 3.
+
+Suite completa (35 pruebas, verificada el 29-11-2026), con PostgreSQL arriba y
+`.env` cargado:
+
+```powershell
+foreach ($s in 'bff','ms-productos','ms-pedidos','ms-mensajeria','ms-analitica') { Push-Location $s; .\mvnw.cmd verify; Pop-Location }
+```
+
+## Cumplimiento EFT
+
+Donde encontrar en el codigo cada requisito del encargo de la Evaluacion Final
+Transversal (el frontend tiene su propio README):
+
+| Requisito | Donde |
+|---|---|
+| Backend compila y responde a pruebas basicas | `mvnw verify` en los 5 servicios (ver [Pruebas](#pruebas)) |
+| Integracion con base de datos cloud: entidades, repositorios y conexion | `ms-productos` y `ms-pedidos`: paquetes `entity`/`repository`, `DB_URL` hacia Amazon RDS PostgreSQL |
+| Filtros que validan el JWT del IDaaS | `bff`: `SecurityConfig` (resource server, issuer, JWKS y audience de Entra ID) y roles por ruta |
+| Productores y consumidores RabbitMQ | `ms-pedidos/messaging` (publisher), `ms-mensajeria/listener` (3 colas) |
+| Mensajes no entregados a DLQ y registrados en log | `x-dead-letter-exchange` en `RabbitMQConfig` + `DlqListener` / `DlqRegistroService` |
+| Administrador RabbitMQ: crear/eliminar colas, exchanges y bindings | `ms-mensajeria` `RabbitAdminController` (`/admin/rabbitmq`) |
+| Productores y consumidores Kafka | `ms-pedidos` `KafkaEventPublisher`; `ms-productos` `MovimientoInventarioListener`; `ms-analitica` |
+| Administrador Kafka: crear, modificar y eliminar topicos y configs | `ms-mensajeria` `KafkaAdminController` (`/admin/kafka`) |
+| docker-compose del cluster RabbitMQ | `docker-compose.rabbitmq.yml` (2 nodos) |
+| docker-compose de Kafka con Zookeeper y brokers | `docker-compose.kafka.yml` (3 Zookeeper + 3 brokers); nube: `infra/kafka-cloud/` |
+| docker-compose de Kafka UI | `docker-compose.kafka-ui.yml`; nube: `infra/kafka-cloud/docker-compose.kafka-ui.yml` |
+| Despliegue en la nube | `docs/runbook-despliegue-aws.md` y `infra/aws/01..08` |
 
 ## Problemas conocidos
 
